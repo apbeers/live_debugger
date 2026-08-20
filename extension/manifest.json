@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Live Debugger",
-  "version": "0.4.0",
-  "description": "Hover any element on a plain HTML/CSS/JS page to see the whole stack that produced it: source, cascade, creation and listener provenance, and — on demand — the live contents of the page's own top-level variables.",
+  "version": "0.5.0",
+  "description": "Hover any element on a plain HTML/CSS/JS page to see the whole stack that produced it, or open the full-screen Debugger workspace to explore it as a graph from either an element or one of the page's own variables.",
   "action": {
     "default_title": "Live Debugger — toggle inspect mode"
   },

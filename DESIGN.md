@@ -480,6 +480,71 @@ anywhere else.
   panel share one "attached" state rather than prompting for the banner
   twice.
 
+- **M9 — Workspace: consolidation, the reverse graph, and navigation.
+  ✅ Built.** The four separate popups (per-element panel, page Report,
+  Globals, per-element graph) collapsed to one full-screen workspace —
+  variables sidebar, graph canvas, node-info sidebar, and a collapsible
+  page report, all in one view, reachable from either an element (the
+  panel's `graph →` button) or a bare click on the toolbar (opens with
+  nothing selected: pick a variable from the sidebar, or Alt+click an
+  element on the page — which now pivots the open workspace directly
+  instead of opening the small panel underneath it). The per-element quick
+  panel stays as its own lightweight thing for a fast glance; the workspace
+  is where you drill in.
+
+  **The reverse direction — seed from a variable, not an element — needed
+  new plumbing, not just a flipped loop.** The existing graph discovers
+  variables *while walking from* an element's creation chain; it has no
+  index of "which elements did this function create," because that lives
+  in `probe.js`'s per-node `WeakMap`, and `WeakMap`s are deliberately
+  non-enumerable — there is no API to ask one what it's holding. Fixed by
+  giving `probe.js` a second, parallel structure: a fixed-size (4,000-entry)
+  circular buffer of `{kind, node: WeakRef, frames, t}`, appended to by
+  every creation and `addEventListener` call alongside the existing
+  `WeakMap` update. `WeakRef` so a removed element is never kept alive by
+  the log. Answering "what did function X create" is then a linear scan of
+  the buffer for frames landing in that function's `[startLine, endLine]`,
+  filtered to entries whose node is still `.isConnected`. The result can't
+  cross `postMessage` as object references (structured clone doesn't carry
+  DOM nodes), so it reuses the exact bridge already proven for
+  `data-ld-pinned`: `probe.js` tags matches with a `data-ld-resolved`
+  attribute — shared DOM state both worlds can see — and `inspector.js`
+  collects its own references via `querySelectorAll` before clearing the
+  marker.
+
+  A variable-seeded graph can surface dozens of near-identical elements (a
+  table renderer's fifty `<tr>`s all trace back to the same function); each
+  distinct `tag#id.class` signature collapses to one node labelled with a
+  count rather than fifty separate ones, capped at 8 element-groups per
+  referencing function.
+
+  **Layout gained two deterministic modes alongside the existing force
+  simulation**, chosen because they answer different questions the force
+  layout can't: **tree** ranks nodes by BFS hop-distance from the seed,
+  top to bottom, so a connection that's unexpectedly *far* is visually
+  obvious instead of buried in a tangle; **cluster** groups nodes into
+  columns by type, so siblings (e.g. every function touching the same
+  data) sit side by side for comparison. Both are one-shot placements, no
+  simulation, validated live for `NaN`/out-of-bounds before wiring in.
+  Nodes are also directly **draggable** (mousedown + SVG-space coordinate
+  conversion via `getScreenCTM().inverse()`), with drag positions
+  surviving re-render until the next layout-mode click or explicit Reset;
+  a bug caught before shipping — the drag `mousemove`/`mouseup` listeners
+  were originally attached inside the per-render function and would have
+  accumulated a fresh duplicate on every pivot, moved to one-time setup
+  instead. **Edge-type filters** are generated from whatever labels are
+  actually present in the current graph (no hardcoded taxonomy to drift
+  out of sync) and toggle `<line>` visibility directly, no re-layout
+  needed.
+
+  **Pivoting** — double-clicking a node, or its info sidebar's
+  "pivot graph here" button — re-seeds the graph from that node
+  (element, data, or function) and pushes the previous seed onto a
+  breadcrumb trail at the top; clicking an earlier crumb truncates history
+  back to that point rather than just appending. The page report is
+  computed once per workspace session (it's page-wide, not seed-specific)
+  rather than re-run on every pivot.
+
 ---
 
 ## 9. Validation — 2026-08-19

@@ -16,6 +16,30 @@
   const records = new WeakMap();       // Node -> provenance record
   const firedCounts = new Map();       // handlerKey -> { count, last }
 
+  /* A WeakMap can't be enumerated — there is no way to ask it "what have
+   * you got," which is fine for "give me the record for THIS node" but
+   * useless for "which elements did function X create" (needed for the
+   * variable-seeded graph: variable -> referencing functions -> elements
+   * those functions created). So creation and listener events are ALSO
+   * logged to this fixed-size circular buffer, holding WeakRefs so it
+   * never keeps a removed element alive. Sized for a session of active
+   * re-rendering, not a single page load — this app rebuilds hundreds of
+   * elements per filter change. */
+  const EVENT_LOG_CAP = 4000;
+  const eventLog = new Array(EVENT_LOG_CAP);
+  let eventLogHead = 0, eventLogCount = 0;
+  function logEvent(kind, node, frames) {
+    eventLog[eventLogHead] = { kind, node: new WeakRef(node), frames, t: performance.now() };
+    eventLogHead = (eventLogHead + 1) % EVENT_LOG_CAP;
+    eventLogCount = Math.min(eventLogCount + 1, EVENT_LOG_CAP);
+  }
+  function frameMatchesRange(frameStr, url, startLine, endLine) {
+    if (!frameStr) return false;
+    const m = frameStr.match(/([a-zA-Z]+:\/\/[^\s()]+):(\d+):(\d+)\)?\s*$/);
+    if (!m) return false;
+    return m[1] === url && +m[2] >= startLine && +m[2] <= endLine;
+  }
+
   function touch(node) {
     let rec = records.get(node);
     if (!rec) {
@@ -71,6 +95,7 @@
     const rec = touch(node);
     rec.origin = 'created'; rec.via = 'createElement';
     rec.frames = captureFrames(); rec.createdAt = performance.now();
+    logEvent('created', node, rec.frames);
     return node;
   };
 
@@ -80,6 +105,7 @@
     const rec = touch(node);
     rec.origin = 'created'; rec.via = 'createElementNS';
     rec.frames = captureFrames(); rec.createdAt = performance.now();
+    logEvent('created', node, rec.frames);
     return node;
   };
 
@@ -97,6 +123,7 @@
         const rec = touch(node);
         rec.origin = 'html-string'; rec.via = 'innerHTML';
         rec.frames = frames; rec.createdAt = t;
+        logEvent('created', node, frames);
       });
     },
   });
@@ -113,6 +140,7 @@
       const rec = touch(node);
       rec.origin = 'html-string'; rec.via = 'insertAdjacentHTML';
       rec.frames = frames; rec.createdAt = t;
+      logEvent('created', node, frames);
     });
     return result;
   };
@@ -129,6 +157,7 @@
       const key = (frames[0] || 'unknown') + '|' + type;
       if (this && this.nodeType === 1) {
         touch(this).listeners.push({ type, frame: frames[0] || null, key, via: 'addEventListener' });
+        logEvent('listener', this, frames);
       }
       if (typeof listener === 'function') {
         toRegister = function ldWrapped(e) {
@@ -230,6 +259,32 @@
     } else if (e.data.kind === 'get-fired-counts') {
       const arr = Array.from(firedCounts.entries()).map(([key, v]) => ({ key, count: v.count, last: v.last }));
       window.postMessage({ __ld: true, kind: 'fired-counts-result', counts: arr, requestId: e.data.requestId }, '*');
+    } else if (e.data.kind === 'resolve-by-range') {
+      // Answers "which live elements did the function at url:[startLine,endLine]
+      // create or attach a listener to" — the reverse direction from
+      // probe-query. Can't hand back Node references through postMessage
+      // (structured clone doesn't carry DOM nodes), so it tags matches with
+      // a marker attribute instead, same bridge as data-ld-probe: both
+      // worlds see the same DOM even though they can't share object
+      // references directly.
+      const { url, startLine, endLine, wantKind } = e.data;
+      let count = 0;
+      // Linear scan over whatever's currently held (0..eventLogCount-1) is
+      // correct regardless of where the circular write head is: once the
+      // buffer is full every one of those slots holds SOME valid entry,
+      // just not necessarily in recency order — irrelevant for an
+      // existence check like this one.
+      for (let i = 0; i < eventLogCount; i++) {
+        const entry = eventLog[i];
+        if (!entry) continue;
+        if (wantKind && entry.kind !== wantKind) continue;
+        if (!(entry.frames || []).some((f) => frameMatchesRange(f, url, startLine, endLine))) continue;
+        const node = entry.node.deref();
+        if (!node || !node.isConnected) continue;
+        node.setAttribute('data-ld-resolved', '');
+        count++;
+      }
+      window.postMessage({ __ld: true, kind: 'resolve-by-range-result', count, requestId: e.data.requestId }, '*');
     }
   });
 })();
