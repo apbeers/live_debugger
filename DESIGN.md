@@ -322,7 +322,7 @@ Every path is click-to-copy, and shows the surrounding source lines on expand.
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| ~~`file://` fetch from extension context fails~~ | **Resolved** | Confirmed working via `spike/` against `brian_demo` — see §9 |
+| ~~`file://` fetch from extension context fails~~ | **Resolved** | Confirmed working via a throwaway spike extension against `brian_demo` — see §9. Spike deleted once M1 superseded it |
 | Stack capture too slow on large renders | ~~High~~ **Low** | Measured at 19ms / 20k captures; 0.6ms per full render (§9). Keep `stackTraceLimit` capped, but always-on is affordable |
 | `data.js`-scale files hang the parser | High | Skip files over a size/line-length threshold |
 | `innerHTML` provenance too coarse | Medium | Show granularity honestly; offer subtree-level attribution |
@@ -334,9 +334,9 @@ Every path is click-to-copy, and shows the surrounding source lines on expand.
 
 ## 8. Build order
 
-- **M0 — Spike. ✅ Cleared 2026-08-19.** [`spike/`](spike/) run against
-  `brian_demo` over `file://`: MAIN-world order proof passed, and `file://`
-  source fetch succeeded. Both blocking unknowns are resolved — proceed to
+- **M0 — Spike. ✅ Cleared 2026-08-19.** A throwaway 4-file extension run
+  against `brian_demo` over `file://`: MAIN-world order proof passed, and
+  `file://` source fetch succeeded. Both blocking unknowns are resolved — proceed to
   M1.
 - **M1 — Shell. ✅ Built.** [`extension/`](extension/), load-and-run
   instructions in [`extension/README.md`](extension/README.md). Manifest,
@@ -554,3 +554,41 @@ with *Allow access to file URLs* enabled. All four checks passed:
 Both items blocking the design are resolved. `file://` is not a blocker —
 proceed to M1 (shell: manifest, three contexts, message bus, shadow-DOM
 overlay, hover highlight, live-DOM element info).
+
+### M8 bug report — 2026-08-19: graph rendered off-screen and unclickable
+
+User screenshot showed the graph view with many nodes strung along the left
+edge of the screen, outside the panel's own box, and reported being unable
+to interact with the graph. Two confirmed root causes, one high-probability
+fix applied without full reproduction:
+
+- **Confirmed: `.graphinfo` (the hover info sidebar) overlapped the SVG.**
+  It was `position: absolute; right: 24px; top: 60px` — a later DOM sibling
+  of the `<svg>`, so once shown it painted on top of the canvas's right
+  portion and intercepted hover/click from any node underneath. This alone
+  explains "can't interact with it": the moment you hover one node near the
+  right side, the panel appears and blocks its neighbors. **Fix:** restructured
+  into a flex row (`.graphbody`) with the SVG (`flex: 1`) and the info panel
+  (`flex: 0 0 320px`) as side-by-side columns — verified live, zero overlap,
+  info panel always gets its own 320px, SVG the remainder.
+- **Confirmed: `.graphview` inherited `max-height: 80vh` from the shared
+  `.report` rule** while also declaring its own `height: 90vh` — the two
+  conflicted, silently shrinking the panel. **Fix:** `.graphview` now sets
+  `max-height: 90vh` explicitly. Verified live: container height went from
+  clipped to its full intended size.
+- **Not fully reproduced, fixed as the most likely remaining cause: the
+  clamp-only-at-the-end bug in `layoutGraph`.** The original clamped node
+  positions once, after all 220 simulation ticks — a node that drifted far
+  during 220 ticks of unbounded repulsion just gets teleported back to the
+  wall in the last step, which *would* produce exactly the "many nodes
+  stacked along one edge" pattern in the screenshot. Re-running the
+  simulation against the real 53-node/133-edge graph from `renderOverview()`
+  did **not** reproduce wall-hugging even with the old code (0 nodes at
+  either wall) — so this specific graph's shape didn't trigger it in
+  isolation, and the CSS containment also checked out clean standalone.
+  Fixed anyway as a correctness improvement regardless: positions are now
+  clamped every tick, not just once, with wider and asymmetric margins
+  (170px on the right, vs. 40px elsewhere, since node labels extend
+  rightward and would otherwise clip against the wall). If the escape
+  recurs after this fix, it points at something this session's isolated
+  testing couldn't reach — worth a fresh screenshot.

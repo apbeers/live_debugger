@@ -67,10 +67,11 @@
       .attachbar button:hover { color: #fff; }
       .graphlink { float: right; background: none; border: 1px solid #333; color: #6da7ec; font: 11px ui-monospace, monospace; border-radius: 4px; padding: 2px 8px; cursor: pointer; }
       .graphlink:hover { color: #fff; border-color: #6da7ec; }
-      .graphview { left: 4vw; top: 4vh; width: 92vw; height: 90vh; display: none; flex-direction: column; padding: 10px 12px; }
-      .graphview svg { flex: 1; width: 100%; height: 100%; background: #0d0c09; border-radius: 6px; }
+      .graphview { left: 4vw; top: 4vh; width: 92vw; height: 90vh; max-height: 90vh; transform: none; display: none; flex-direction: column; padding: 10px 12px; }
+      .graphbody { display: flex; flex: 1; min-height: 0; gap: 10px; }
+      .graphview svg { flex: 1; min-width: 0; min-height: 0; background: #0d0c09; border-radius: 6px; overflow: hidden; }
       .graphtop { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
-      .graphinfo { position: absolute; right: 24px; top: 60px; width: 340px; max-height: 70vh; overflow: auto; background: #1a1a19; border: 1px solid #333; border-radius: 8px; padding: 10px 12px; font-size: 11px; display: none; }
+      .graphinfo { flex: 0 0 320px; min-height: 0; overflow: auto; background: #1a1a19; border: 1px solid #333; border-radius: 8px; padding: 10px 12px; font-size: 11px; display: none; }
       .gnode text { fill: #ccc; font: 10px ui-monospace, monospace; pointer-events: none; }
       .gnode circle { stroke: #0d0c09; stroke-width: 1.5px; cursor: pointer; }
       .gedge { stroke: #444; stroke-width: 1px; }
@@ -130,8 +131,10 @@
         <span><i style="background:#e87ba4"></i>css var</span>
         <span><i style="background:#e34948"></i>listener</span>
       </div>
-      <svg id="gsvg" viewBox="0 0 1000 700"></svg>
-      <div class="graphinfo" id="graphinfo"></div>
+      <div class="graphbody">
+        <svg id="gsvg" viewBox="0 0 1000 700" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="graphinfo" id="graphinfo"></div>
+      </div>
     </div>
   `;
   document.documentElement.appendChild(host);
@@ -1037,9 +1040,16 @@
   }
 
   function layoutGraph(nodes, edges, width, height) {
+    // Margins are generous, and asymmetric on the right: node labels are
+    // drawn extending rightward from each node (x + r + 3), so a node
+    // clamped near the right wall would still clip its own text.
+    const marginL = 40, marginR = 170, marginT = 30, marginB = 30;
+    const clampX = (x) => Math.max(marginL, Math.min(width - marginR, x));
+    const clampY = (y) => Math.max(marginT, Math.min(height - marginB, y));
+
     nodes.forEach((n, i) => {
       if (n.type === 'element') { n.x = width / 2; n.y = height / 2; n.fixed = true; }
-      else { const a = (i / nodes.length) * 2 * Math.PI; n.x = width / 2 + Math.cos(a) * 220; n.y = height / 2 + Math.sin(a) * 220; n.fixed = false; }
+      else { const a = (i / nodes.length) * 2 * Math.PI; n.x = clampX(width / 2 + Math.cos(a) * 220); n.y = clampY(height / 2 + Math.sin(a) * 220); n.fixed = false; }
       n.vx = 0; n.vy = 0;
     });
     const idIndex = new Map(nodes.map((n, i) => [n.id, i]));
@@ -1071,11 +1081,16 @@
         n.vx += (width / 2 - n.x) * CENTER;
         n.vy += (height / 2 - n.y) * CENTER;
         n.vx *= DAMPING; n.vy *= DAMPING;
-        n.x += n.vx; n.y += n.vy;
+        // Clamped every tick, not just once at the end: a node clamped only
+        // after 220 ticks of unbounded repulsion has usually drifted far
+        // past the wall and just gets teleported back to it, which is what
+        // produced the "everything stacked along one edge" layout.
+        // Clamping throughout lets the simulation feel the boundary and
+        // settle against it instead of ignoring it.
+        n.x = clampX(n.x + n.vx);
+        n.y = clampY(n.y + n.vy);
       }
     }
-    const margin = 30;
-    nodes.forEach((n) => { n.x = Math.max(margin, Math.min(width - margin, n.x)); n.y = Math.max(margin, Math.min(height - margin, n.y)); });
   }
 
   async function showGraphInfo(node) {
