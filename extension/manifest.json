@@ -1,0 +1,33 @@
+{
+  "manifest_version": 3,
+  "name": "Live Debugger",
+  "version": "0.4.0",
+  "description": "Hover any element on a plain HTML/CSS/JS page to see the whole stack that produced it: source, cascade, creation and listener provenance, and — on demand — the live contents of the page's own top-level variables.",
+  "action": {
+    "default_title": "Live Debugger — toggle inspect mode"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": ["debugger"],
+  "host_permissions": ["file:///*", "http://*/*", "https://*/*"],
+  "commands": {
+    "toggle-inspect": {
+      "suggested_key": { "default": "Alt+Shift+I" },
+      "description": "Toggle Live Debugger inspect mode"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["file:///*", "http://*/*", "https://*/*"],
+      "js": ["probe.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["file:///*", "http://*/*", "https://*/*"],
+      "js": ["inspector.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

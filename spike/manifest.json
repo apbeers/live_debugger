@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Live Debugger — M0 Spike",
+  "version": "0.1.0",
+  "description": "Throwaway spike: answers the two open M0 questions — can the extension fetch file:// source, and does a MAIN-world document_start script beat the page's own scripts? Not the real extension.",
+  "host_permissions": ["file:///*", "http://localhost/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["file:///*", "http://localhost/*"],
+      "js": ["probe-main.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["file:///*", "http://localhost/*"],
+      "js": ["probe-isolated.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
